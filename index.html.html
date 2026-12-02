@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>모바일 패킹 스캔</title>
+  <script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Malgun Gothic", Arial, sans-serif;
+      margin: 0;
+      padding: 16px;
+      background: #f5f6f8;
+      color: #18181b;
+    }
+    .wrap {
+      max-width: 540px;
+      margin: 0 auto;
+    }
+    h2 {
+      margin: 0 0 14px;
+      font-size: 22px;
+    }
+    .card {
+      background: #ffffff;
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 14px;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+    }
+    label {
+      display: block;
+      font-size: 15px;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+    input[type="text"] {
+      width: 100%;
+      min-height: 54px;
+      padding: 12px 14px;
+      font-size: 19px;
+      border: 2px solid #cbd5e1;
+      border-radius: 10px;
+      background: #ffffff;
+    }
+    input[type="text"]:disabled {
+      background: #f1f5f9;
+      color: #475569;
+    }
+    #orderInput {
+      min-height: 62px;
+      font-size: 21px;
+      border: 2.5px solid #ea580c;
+      background: #fff7ed;
+    }
+    .btn-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    button.action-btn {
+      min-height: 54px;
+      border: none;
+      border-radius: 10px;
+      font-size: 17px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    #lockBtn {
+      background: #ea580c;
+      color: #ffffff;
+    }
+    #unlockBtn {
+      background: #e2e8f0;
+      color: #1e293b;
+    }
+    #scanBtn {
+      background: #2563eb;
+      color: #ffffff;
+    }
+    #stopScanBtn {
+      background: #64748b;
+      color: #ffffff;
+    }
+    #submitBtn {
+      width: 100%;
+      min-height: 58px;
+      margin-top: 10px;
+      border: none;
+      border-radius: 10px;
+      background: #18181b;
+      color: #ffffff;
+      font-size: 18px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    #scannerBox {
+      display: none;
+      margin-top: 12px;
+      border-radius: 10px;
+      overflow: hidden;
+      background: #000000;
+    }
+    #videoPreview {
+      width: 100%;
+      max-height: 260px;
+      object-fit: cover;
+      display: block;
+    }
+    .status {
+      margin-top: 14px;
+      padding: 14px;
+      border-radius: 10px;
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1.45;
+    }
+    .idle { background: #e2e8f0; color: #334155; }
+    .ok { background: #dcfce7; color: #166534; }
+    .warn { background: #fef3c7; color: #92400e; }
+    .err { background: #fee2e2; color: #991b1b; }
+    .recent {
+      margin-top: 10px;
+      font-size: 14px;
+      color: #475569;
+    }
+    #scanFlashOverlay {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      background: rgba(234, 88, 12, 0.94);
+      color: #ffffff;
+      font-size: 36px;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.15s ease;
+    }
+    #scanFlashOverlay.show {
+      display: flex;
+      opacity: 1;
+    }
+    #scanFlashSub {
+      margin-top: 8px;
+      font-size: 18px;
+      font-weight: 600;
+      opacity: 0.95;
+    }
+  </style>
+</head>
+<body>
+  <div id="scanFlashOverlay" aria-hidden="true">
+    <div>스캔완료</div>
+    <div id="scanFlashSub"></div>
+  </div>
+
+  <div class="wrap">
+    <h2>패킹 시작 스캔</h2>
+
+    <div class="card">
+      <label for="camInput">캠 번호</label>
+      <input id="camInput" type="text" placeholder="예: CAM-01" />
+
+      <label for="workerInput" style="margin-top: 12px;">작업자</label>
+      <input id="workerInput" type="text" placeholder="예: 홍길동" />
+
+      <div class="btn-row">
+        <button type="button" id="lockBtn" class="action-btn">캠·작업자 고정</button>
+        <button type="button" id="unlockBtn" class="action-btn">변경하기</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <label for="orderInput">송장번호</label>
+      <input id="orderInput" type="text" placeholder="카메라 스캔 또는 번호 입력" autocomplete="off" />
+
+      <div class="btn-row">
+        <button type="button" id="scanBtn" class="action-btn">카메라 스캔</button>
+        <button type="button" id="stopScanBtn" class="action-btn">카메라 끄기</button>
+      </div>
+
+      <div id="scannerBox">
+        <video id="videoPreview" playsinline muted></video>
+      </div>
+
+      <button type="button" id="submitBtn">기록 저장 (Enter)</button>
+
+      <div id="statusBox" class="status idle">캠 번호와 작업자를 먼저 고정하세요.</div>
+      <div id="recentBox" class="recent">최근 기록: 없음</div>
+    </div>
+  </div>
+
+  <script>
+    const WEB_APP_URL = "https://script.google.com/macros/library/d/1JPK4wT62YJYYSEzSonZ_UVhpx82pMOWzEIo1iMj4-m89uxOJadfSqNEi/3";
+
+    const camEl = document.getElementById("camInput");
+    const workerEl = document.getElementById("workerInput");
+    const orderEl = document.getElementById("orderInput");
+    const lockBtn = document.getElementById("lockBtn");
+    const unlockBtn = document.getElementById("unlockBtn");
+    const scanBtn = document.getElementById("scanBtn");
+    const stopScanBtn = document.getElementById("stopScanBtn");
+    const scannerBox = document.getElementById("scannerBox");
+    const videoEl = document.getElementById("videoPreview");
+    const submitBtn = document.getElementById("submitBtn");
+    const statusEl = document.getElementById("statusBox");
+    const recentEl = document.getElementById("recentBox");
+    const flashOverlay = document.getElementById("scanFlashOverlay");
+    const flashSub = document.getElementById("scanFlashSub");
+
+    let lastOrder = "";
+    let lastTime = 0;
+    let codeReader = null;
+    let isScanning = false;
+    let flashTimer = null;
+
+    const savedCam = localStorage.getItem("packing_cam") || "";
+    const savedWorker = localStorage.getItem("packing_worker") || "";
+    const wasLocked = localStorage.getItem("packing_locked") === "true";
+
+    if (savedCam) camEl.value = savedCam;
+    if (savedWorker) workerEl.value = savedWorker;
+    if (wasLocked && savedCam && savedWorker) {
+      setLocked(true);
+    }
+
+    camEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        workerEl.focus();
+      }
+    });
+
+    workerEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        lockHeader();
+      }
+    });
+
+    lockBtn.addEventListener("click", lockHeader);
+    unlockBtn.addEventListener("click", () => {
+      setLocked(false);
+      camEl.focus();
+      setStatus("캠 번호와 작업자를 수정한 뒤 다시 고정하세요.", "idle");
+    });
+
+    scanBtn.addEventListener("click", startCameraScan);
+    stopScanBtn.addEventListener("click", stopCameraScan);
+
+    submitBtn.addEventListener("click", () => sendOrder({ fromScan: false }));
+    orderEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        sendOrder({ fromScan: false });
+      }
+    });
+
+    function triggerScanFeedback(orderNo) {
+      if (navigator.vibrate) {
+        try {
+          navigator.vibrate(140);
+        } catch (e) {}
+      }
+
+      flashSub.textContent = orderNo || "";
+      flashOverlay.classList.add("show");
+
+      if (flashTimer) {
+        clearTimeout(flashTimer);
+      }
+      flashTimer = setTimeout(() => {
+        flashOverlay.classList.remove("show");
+      }, 700);
+    }
+
+    function setLocked(locked) {
+      camEl.disabled = locked;
+      workerEl.disabled = locked;
+      localStorage.setItem("packing_locked", locked ? "true" : "false");
+    }
+
+    function lockHeader() {
+      const cam = camEl.value.trim();
+      const worker = workerEl.value.trim();
+      if (!cam || !worker) {
+        setStatus("캠 번호와 작업자를 모두 입력하세요.", "warn");
+        return;
+      }
+      localStorage.setItem("packing_cam", cam);
+      localStorage.setItem("packing_worker", worker);
+      setLocked(true);
+      orderEl.focus();
+      setStatus(`고정 완료: ${cam} / ${worker} — 카메라 스캔을 누르세요.`, "ok");
+    }
+
+    async function startCameraScan() {
+      if (!camEl.value.trim() || !workerEl.value.trim()) {
+        setStatus("먼저 캠 번호와 작업자를 입력하고 고정하세요.", "warn");
+        return;
+      }
+      if (typeof ZXing === "undefined") {
+        setStatus("바코드 라이브러리 로딩에 실패했습니다. 인터넷 연결을 확인하세요.", "err");
+        return;
+      }
+
+      try {
+        await stopCameraScan();
+        codeReader = new ZXing.BrowserMultiFormatReader();
+        scannerBox.style.display = "block";
+        isScanning = true;
+        setStatus("카메라를 송장 바코드에 비춰주세요...", "idle");
+
+        await codeReader.decodeFromConstraints(
+          {
+            video: {
+              facingMode: { ideal: "environment" }
+            }
+          },
+          videoEl,
+          (result, err) => {
+            if (!isScanning) return;
+            if (result && result.getText) {
+              const scannedValue = result.getText().trim();
+              if (!scannedValue) return;
+              orderEl.value = scannedValue;
+              stopCameraScan();
+              sendOrder({ fromScan: true });
+            }
+          }
+        );
+      } catch (err) {
+        scannerBox.style.display = "none";
+        isScanning = false;
+        setStatus(`카메라 실행 실패: ${err.message || "권한 또는 HTTPS 주소를 확인하세요."}`, "err");
+      }
+    }
+
+    async function stopCameraScan() {
+      isScanning = false;
+      if (codeReader) {
+        try {
+          codeReader.reset();
+        } catch (e) {}
+        codeReader = null;
+      }
+      scannerBox.style.display = "none";
+    }
+
+    async function sendOrder(options = {}) {
+      const fromScan = Boolean(options.fromScan);
+      const cam = camEl.value.trim();
+      const worker = workerEl.value.trim();
+      const orderNo = orderEl.value.trim();
+
+      if (!cam || !worker) {
+        setStatus("먼저 캠 번호와 작업자를 입력하고 고정하세요.", "warn");
+        return;
+      }
+      if (!orderNo) {
+        setStatus("송장번호를 입력하세요.", "warn");
+        orderEl.focus();
+        return;
+      }
+
+      if (fromScan) {
+        triggerScanFeedback(orderNo);
+      }
+
+      orderEl.value = "";
+      orderEl.focus();
+
+      const now = Date.now();
+      let note = "";
+      if (orderNo === lastOrder && now - lastTime < 30000) {
+        note = "30초내 중복스캔";
+        setStatus(`중복 스캔 주의: ${orderNo}`, "warn");
+      } else {
+        setStatus(`저장 중: ${orderNo}`, "ok");
+      }
+      lastOrder = orderNo;
+      lastTime = now;
+
+      try {
+        await fetch(WEB_APP_URL, {
+          method: "POST",
+          mode: "no-cors",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ cam, worker, orderNo, note })
+        });
+        setStatus(`기록 완료: ${orderNo} [${cam} · ${worker}]`, note ? "warn" : "ok");
+        recentEl.textContent = `최근 기록: ${orderNo} (${cam} / ${worker})`;
+      } catch (err) {
+        setStatus(`전송 오류: ${err.message}`, "err");
+      }
+    }
+
+    function setStatus(msg, cls) {
+      statusEl.className = "status " + (cls || "idle");
+      statusEl.textContent = msg;
+    }
+  </script>
+</body>
+</html>
